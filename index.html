@@ -194,6 +194,14 @@
             </div>
 
             <div class="party-preview" id="partyPreview" aria-hidden="true"></div>
+
+            <div class="human-names" id="humanNamesBlock">
+              <div class="subhead">
+                <h4><svg class="icon" aria-hidden="true"><use href="#icon-user"/></svg> Nombres de los humanos <span class="optional-tag">Opcional</span></h4>
+                <p>Aparecerán en la mesa y en sus cartas. Si dejas un campo vacío, se usará «Humano 1», «Humano 2»…</p>
+              </div>
+              <div class="names-grid" id="humanNamesGrid"></div>
+            </div>
           </fieldset>
 
           <section class="step" aria-labelledby="rolesTitle">
@@ -206,6 +214,34 @@
             </div>
             <div class="role-summary" id="roleSummary" aria-live="polite"></div>
             <p class="role-note" id="roleNote">Los roles y los asientos se reparten al azar.</p>
+
+            <div class="sheriff-control" id="sheriffControl">
+              <div class="subhead">
+                <h4><svg class="icon" aria-hidden="true"><use href="#icon-star"/></svg> Sheriff de inicio</h4>
+                <p>Decide si el sheriff sale al azar o si lo ocupa un humano concreto.</p>
+              </div>
+              <div class="sheriff-modes" role="radiogroup" aria-label="Sheriff de inicio">
+                <label class="mode-choice">
+                  <input type="radio" name="sheriffMode" value="random" checked>
+                  <span class="mode-face">
+                    <span class="mode-icon" aria-hidden="true"><svg class="icon"><use href="#icon-shuffle"/></svg></span>
+                    <span class="mode-copy"><strong>Aleatorio</strong><small>Entre todos los jugadores</small></span>
+                  </span>
+                </label>
+                <label class="mode-choice" id="sheriffHumanMode">
+                  <input type="radio" name="sheriffMode" value="human">
+                  <span class="mode-face">
+                    <span class="mode-icon" aria-hidden="true"><svg class="icon"><use href="#icon-user"/></svg></span>
+                    <span class="mode-copy"><strong>Un humano</strong><small>El elegido será el sheriff</small></span>
+                  </span>
+                </label>
+              </div>
+              <div class="sheriff-select-wrap" id="sheriffSelectWrap" hidden>
+                <label for="sheriffHuman">¿Quién será el sheriff?</label>
+                <select id="sheriffHuman"></select>
+              </div>
+              <p class="sheriff-note" id="sheriffNote"></p>
+            </div>
           </section>
 
           <fieldset class="step">
@@ -318,7 +354,7 @@
                 </div>
               </div>
             </div>
-            <p class="table-hint">Pulsa un asiento de la mesa para ver su carta · H = humano · V = VNJ</p>
+            <p class="table-hint">Pulsa una ficha de la mesa para ver la carta de ese asiento</p>
           </div>
 
           <div class="role-legend" id="roleLegend"></div>

@@ -120,17 +120,28 @@
   };
 
   const STORAGE_KEY = "bang-role-distributor.settings.v1";
-  const DEFAULT_STATE = { totalPlayers: 4, humans: 3, expansions: ["base", "dodge", "wws", "bala"] };
+  const DEFAULT_STATE = {
+    totalPlayers: 4,
+    humans: 3,
+    expansions: ["base", "dodge", "wws", "bala"],
+    humanNames: [],
+    sheriffMode: "random",
+    sheriffHuman: 0
+  };
 
   /* ---------- Estado ---------- */
 
   const state = {
     totalPlayers: DEFAULT_STATE.totalPlayers,
     humans: DEFAULT_STATE.humans,
-    expansions: new Set(DEFAULT_STATE.expansions)
+    expansions: new Set(DEFAULT_STATE.expansions),
+    humanNames: DEFAULT_STATE.humanNames.slice(),
+    sheriffMode: DEFAULT_STATE.sheriffMode,
+    sheriffHuman: DEFAULT_STATE.sheriffHuman
   };
 
   let isDealing = false;
+  let renderedHumanCount = 0;
 
   /* ---------- Utilidades ---------- */
 
@@ -156,6 +167,37 @@
     return Math.min(max, Math.max(min, value));
   }
 
+  function escapeHtml(value) {
+    return String(value).replace(/[&<>"']/g, (character) => ({
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#39;"
+    }[character]));
+  }
+
+  function getHumanName(index) {
+    const raw = String(state.humanNames[index] || "").trim();
+    return raw || "Humano " + (index + 1);
+  }
+
+  function getSheriffHumanIndex() {
+    if (state.humans <= 0) return -1;
+    if (state.sheriffMode !== "human") return -1;
+    return clamp(Number(state.sheriffHuman) || 0, 0, state.humans - 1);
+  }
+
+  function normalizeSheriff() {
+    if (state.humans <= 0) {
+      state.sheriffMode = "random";
+      state.sheriffHuman = 0;
+      return;
+    }
+    if (state.sheriffMode !== "human") state.sheriffMode = "random";
+    state.sheriffHuman = clamp(Number(state.sheriffHuman) || 0, 0, state.humans - 1);
+  }
+
   function loadSettings() {
     try {
       const raw = window.localStorage.getItem(STORAGE_KEY);
@@ -177,6 +219,23 @@
         const valid = saved.expansions.filter((key) => Object.prototype.hasOwnProperty.call(EXPANSIONS, key));
         state.expansions = new Set(valid);
       }
+
+      if (Array.isArray(saved.humanNames)) {
+        state.humanNames = saved.humanNames.slice(0, 8).map((name) =>
+          typeof name === "string" ? name.slice(0, 24) : ""
+        );
+      }
+
+      if (saved.sheriffMode === "human" || saved.sheriffMode === "random") {
+        state.sheriffMode = saved.sheriffMode;
+      }
+
+      const sheriffHuman = Number(saved.sheriffHuman);
+      if (Number.isInteger(sheriffHuman)) {
+        state.sheriffHuman = clamp(sheriffHuman, 0, 7);
+      }
+
+      normalizeSheriff();
     } catch (error) {
       /* Si el almacenamiento no está disponible, se usan los valores por defecto. */
     }
@@ -187,7 +246,10 @@
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify({
         totalPlayers: state.totalPlayers,
         humans: state.humans,
-        expansions: Array.from(state.expansions)
+        expansions: Array.from(state.expansions),
+        humanNames: state.humanNames.slice(0, 8),
+        sheriffMode: state.sheriffMode,
+        sheriffHuman: state.sheriffHuman
       }));
     } catch (error) {
       /* Sin persistencia: la app sigue funcionando. */
@@ -220,8 +282,15 @@
   const npcLabel = $("#npcLabel");
   const humansNote = $("#humansNote");
   const partyPreview = $("#partyPreview");
+  const humanNamesBlock = $("#humanNamesBlock");
+  const humanNamesGrid = $("#humanNamesGrid");
   const roleSummary = $("#roleSummary");
   const roleNote = $("#roleNote");
+  const sheriffControl = $("#sheriffControl");
+  const sheriffHumanMode = $("#sheriffHumanMode");
+  const sheriffSelectWrap = $("#sheriffSelectWrap");
+  const sheriffHuman = $("#sheriffHuman");
+  const sheriffNote = $("#sheriffNote");
   const expansionGrid = $("#expansionGrid");
   const deckCount = $("#deckCount");
   const npcDeckCount = $("#npcDeckCount");
@@ -251,6 +320,90 @@
     });
   }
 
+  function renderHumanNameFields() {
+    if (state.humans <= 0) {
+      humanNamesBlock.hidden = true;
+      humanNamesGrid.replaceChildren();
+      renderedHumanCount = 0;
+      return;
+    }
+
+    humanNamesBlock.hidden = false;
+    if (renderedHumanCount === state.humans) return;
+    renderedHumanCount = state.humans;
+
+    const fragment = document.createDocumentFragment();
+    for (let i = 0; i < state.humans; i += 1) {
+      const label = document.createElement("label");
+      label.className = "name-field";
+      label.htmlFor = "human-name-" + i;
+
+      const caption = document.createElement("span");
+      caption.textContent = "Humano " + (i + 1);
+
+      const input = document.createElement("input");
+      input.type = "text";
+      input.id = "human-name-" + i;
+      input.name = "humanName" + i;
+      input.dataset.humanIndex = String(i);
+      input.maxLength = 24;
+      input.autocomplete = "off";
+      input.placeholder = "Humano " + (i + 1);
+      input.value = state.humanNames[i] || "";
+
+      label.append(caption, input);
+      fragment.append(label);
+    }
+
+    humanNamesGrid.replaceChildren(fragment);
+  }
+
+  function renderSheriffSelect() {
+    const selected = state.humans > 0
+      ? clamp(Number(state.sheriffHuman) || 0, 0, state.humans - 1)
+      : 0;
+
+    const fragment = document.createDocumentFragment();
+    for (let i = 0; i < state.humans; i += 1) {
+      const option = document.createElement("option");
+      option.value = String(i);
+      option.textContent = getHumanName(i);
+      fragment.append(option);
+    }
+    sheriffHuman.replaceChildren(fragment);
+    if (state.humans > 0) sheriffHuman.value = String(selected);
+  }
+
+  function updateSheriffNote() {
+    if (state.humans <= 0) {
+      sheriffNote.textContent = "No hay humanos en la mesa: el sheriff saldrá del sorteo entre todos los VNJ.";
+      return;
+    }
+
+    if (state.sheriffMode === "human") {
+      const humanIndex = getSheriffHumanIndex();
+      sheriffNote.innerHTML = "<strong>" + escapeHtml(getHumanName(humanIndex)) +
+        "</strong> será el sheriff de inicio. El resto de roles se reparte al azar.";
+      return;
+    }
+
+    sheriffNote.textContent = "El sheriff se sorteará entre todos los jugadores, humanos y VNJ.";
+  }
+
+  function renderSheriffChoice() {
+    normalizeSheriff();
+    const noHumans = state.humans <= 0;
+
+    sheriffHumanMode.hidden = noHumans;
+    $$('input[name="sheriffMode"]', sheriffControl).forEach((input) => {
+      input.checked = input.value === state.sheriffMode;
+    });
+
+    sheriffSelectWrap.hidden = noHumans || state.sheriffMode !== "human";
+    renderSheriffSelect();
+    updateSheriffNote();
+  }
+
   function renderHumans() {
     const npcs = state.totalPlayers - state.humans;
 
@@ -270,12 +423,14 @@
     }
 
     renderPartyPreview(npcs);
+    renderHumanNameFields();
+    renderSheriffChoice();
   }
 
   function renderPartyPreview(npcs) {
     const tokens = [];
     for (let i = 0; i < state.humans; i += 1) {
-      tokens.push('<span class="party-token human" title="Humano"><svg class="icon" aria-hidden="true"><use href="#icon-user"/></svg></span>');
+      tokens.push('<span class="party-token human" title="' + escapeHtml(getHumanName(i)) + '"><svg class="icon" aria-hidden="true"><use href="#icon-user"/></svg></span>');
     }
     for (let i = 0; i < npcs; i += 1) {
       tokens.push('<span class="party-token npc" title="VNJ"><svg class="icon" aria-hidden="true"><use href="#icon-hat"/></svg></span>');
@@ -308,6 +463,12 @@
     roleNote.textContent = state.totalPlayers === 3
       ? "Partida rápida: 3 roles para 3 asientos. Los roles y los asientos se sortean."
       : state.totalPlayers + " roles para " + state.totalPlayers + " asientos. Los roles y los asientos se sortean.";
+
+    const fixedSheriff = getSheriffHumanIndex();
+    if (fixedSheriff >= 0) {
+      roleNote.textContent = getHumanName(fixedSheriff) +
+        " empieza como Sheriff; el resto de roles y todos los asientos se sortean.";
+    }
   }
 
   function renderExpansionInputs() {
@@ -430,17 +591,31 @@
 
     const players = [];
     for (let i = 0; i < state.humans; i += 1) {
-      players.push({ isHuman: true, label: "Humano " + (i + 1) });
+      players.push({ isHuman: true, humanIndex: i, label: getHumanName(i) });
     }
     for (let i = 0; i < npcs; i += 1) {
-      players.push({ isHuman: false, label: "VNJ " + (i + 1) });
+      players.push({ isHuman: false, humanIndex: -1, label: "VNJ " + (i + 1) });
     }
 
     const roles = buildRoleDeck();
+    const fixedSheriff = getSheriffHumanIndex();
+
+    if (fixedSheriff >= 0) {
+      const sheriffPosition = roles.indexOf("sheriff");
+      if (sheriffPosition !== -1) roles.splice(sheriffPosition, 1);
+      players[fixedSheriff].role = "sheriff";
+    }
+
+    let roleCursor = 0;
+    players.forEach((player) => {
+      if (player.role) return;
+      player.role = roles[roleCursor];
+      roleCursor += 1;
+    });
+
     const seats = shuffle(Array.from({ length: state.totalPlayers }, (_, index) => index + 1));
 
     players.forEach((player, index) => {
-      player.role = roles[index];
       player.seat = seats[index];
     });
 
@@ -470,7 +645,7 @@
   }
 
   function renderTable(players) {
-    $$(".seat-dot", pokerTable).forEach((dot) => dot.remove());
+    $$(".seat-dot, .seat-tag", pokerTable).forEach((dot) => dot.remove());
 
     const total = players.length;
     players.forEach((player, index) => {
@@ -479,18 +654,19 @@
       const y = 50 + Math.sin(angle) * 39;
       const isHuman = player.isHuman;
       const description = "Asiento " + player.seat + ": " + ROLES[player.role].name + ", " +
-        player.character.name + ", " + (isHuman ? "humano" : "VNJ");
+        player.character.name + ", " + player.label + " (" + (isHuman ? "humano" : "VNJ") + ")";
 
       const button = document.createElement("button");
       button.type = "button";
-      button.className = "seat-dot role-" + player.role + (isHuman ? " human" : " npc");
+      button.className = "seat-tag role-" + player.role + (isHuman ? " human" : " npc");
       button.style.left = x + "%";
       button.style.top = y + "%";
+      button.style.setProperty("--i", String(index));
       button.dataset.seat = String(player.seat);
       button.setAttribute("aria-label", description);
       button.title = description;
-      button.innerHTML = '<span class="seat-number">' + player.seat + '</span>' +
-        '<span class="seat-type">' + (isHuman ? "H" : "V") + "</span>";
+      button.innerHTML = '<span class="seat-tag-number">' + player.seat + '</span>' +
+        '<span class="seat-tag-name">' + escapeHtml(player.label) + "</span>";
 
       pokerTable.appendChild(button);
     });
@@ -511,6 +687,10 @@
               (player.isHuman ? "Humano" : "VNJ") +
             '</span>' +
           '</div>' +
+          '<p class="card-player">' +
+            '<svg class="icon" aria-hidden="true"><use href="' + typeIcon + '"/></svg>' +
+            escapeHtml(player.label) +
+          '</p>' +
           '<div class="card-portrait">' +
             '<svg class="cowboy" aria-hidden="true"><use href="#icon-cowboy"/></svg>' +
             '<span class="role-seal" aria-hidden="true">' + roleIcon(player.role) + '</span>' +
@@ -558,6 +738,12 @@
     );
     chips.push('<span class="result-chip"><svg class="icon" aria-hidden="true"><use href="#icon-user"/></svg>' +
       state.humans + ' ' + plural(state.humans, "humano", "humanos") + '</span>');
+
+    const sheriffPlayer = players.find((player) => player.role === "sheriff");
+    if (sheriffPlayer) {
+      chips.push('<span class="result-chip sheriff-chip"><svg class="icon" aria-hidden="true"><use href="#icon-star"/></svg>' +
+        'Sheriff: <strong>' + escapeHtml(sheriffPlayer.label) + '</strong></span>');
+    }
 
     resultsChips.innerHTML = chips.join("");
 
@@ -651,6 +837,36 @@
     saveSettings();
   });
 
+  humanNamesGrid.addEventListener("input", (event) => {
+    const input = event.target;
+    if (!input || input.dataset.humanIndex === undefined) return;
+    const index = Number(input.dataset.humanIndex);
+    if (!Number.isInteger(index) || index < 0 || index >= state.humans) return;
+    while (state.humanNames.length < state.humans) state.humanNames.push("");
+    state.humanNames[index] = input.value.slice(0, 24);
+    renderSheriffSelect();
+    updateSheriffNote();
+    renderRoleSummary();
+    saveSettings();
+  });
+
+  sheriffControl.addEventListener("change", (event) => {
+    const input = event.target;
+    if (!input || input.name !== "sheriffMode") return;
+    state.sheriffMode = input.value === "human" ? "human" : "random";
+    renderSheriffChoice();
+    renderRoleSummary();
+    updateValidation();
+    saveSettings();
+  });
+
+  sheriffHuman.addEventListener("change", () => {
+    state.sheriffHuman = clamp(Number(sheriffHuman.value) || 0, 0, Math.max(0, state.humans - 1));
+    updateSheriffNote();
+    renderRoleSummary();
+    saveSettings();
+  });
+
   expansionGrid.addEventListener("change", (event) => {
     const input = event.target;
     if (!input || input.name !== "expansion") return;
@@ -670,7 +886,7 @@
   });
 
   pokerTable.addEventListener("click", (event) => {
-    const dot = event.target.closest(".seat-dot");
+    const dot = event.target.closest(".seat-tag");
     if (!dot) return;
     highlightCard(dot.dataset.seat);
   });
